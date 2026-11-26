@@ -1,6 +1,7 @@
 {
   "routes": [
     { "src": "/", "methods": ["POST", "PUT"], "dest": "/api/signal?entry=root" },
+    { "src": "/exam/([^/?]+)/?", "dest": "/api/exam?team=$1" },
     { "src": "/q/(.*)", "dest": "/api/q?path=$1" },
     { "src": "/q", "dest": "/api/q" }
   ]

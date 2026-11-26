@@ -27,12 +27,12 @@
   .stat span { color:var(--sub); font-size:12px; }
   .stat.hot b { color:var(--accent); }
   .ev { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:8px; }
-  .ev.glasses, .ev.refused { border-color:var(--accent); }
+  .ev.glasses, .ev.refused, .ev.ai { border-color:var(--accent); }
   .ev.fresh { animation:flash 2.4s ease-out; }
   @keyframes flash { from { background:var(--accent-soft); } }
   .top { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   .tag { font-size:11px; font-weight:700; padding:2px 8px; border-radius:6px; border:1px solid var(--fg); }
-  .glasses .tag, .refused .tag { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .glasses .tag, .refused .tag, .ai .tag.aitag { background:var(--accent); border-color:var(--accent); color:#fff; }
   .time { margin-left:auto; color:var(--sub); font-size:12px; font-variant-numeric:tabular-nums; }
   .q { margin:8px 0 4px; font-size:15px; font-weight:500; overflow-wrap:anywhere; white-space:pre-wrap; }
   .meta { color:var(--sub); font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow-wrap:anywhere; }
@@ -55,7 +55,7 @@
   <h1>안경 신호 수신기</h1>
   <span id="status" class="pill">연결 중…</span>
   <select id="filter">
-    <option value="">전체</option><option value="refused">AI 거부(함정)</option><option value="glasses">안경 탐지</option>
+    <option value="">전체</option><option value="ai">AI 접근 (ChatGPT·Claude 등)</option><option value="refused">AI 거부(함정)</option><option value="exam_view">시험지 열람</option><option value="glasses">안경 탐지</option>
     <option value="question">질문</option><option value="canary">카나리</option><option value="json">JSON</option>
   </select>
   <input id="key" type="password" placeholder="대시보드 키" size="14">
@@ -66,7 +66,7 @@
   <div id="warn"></div>
   <div class="stats">
     <div class="stat"><b id="sAll">0</b><span>전체 신호</span></div>
-    <div class="stat hot"><b id="sGlasses">0</b><span>안경·함정 탐지</span></div>
+    <div class="stat hot"><b id="sGlasses">0</b><span>AI·안경·함정 탐지</span></div>
     <div class="stat"><b id="sQ">0</b><span>질문·카나리</span></div>
     <div class="stat"><b id="sSeat">0</b><span>관련 좌석</span></div>
   </div>
@@ -93,6 +93,9 @@ curl -X POST ${origin}/api/signal -H 'Content-Type: application/json' \\
 # 2) 안경/AI가 던진 질문
 curl -X POST ${origin}/api/signal -H 'Content-Type: application/json' \\
   -d '{"type":"question","seat":"A-12","device":"Rokid","question":"3번 문제 답이 뭐야?"}'
+
+# 시험지 배포 (팀마다 다른 주소) — 열람·AI 링크 열람이 모두 기록됨
+${origin}/exam/projectB
 
 # 3) 카나리 URL (문제지에 심기, 좌석마다 토큰 다르게)
 ${origin}/q/A-12?q=질문내용
@@ -124,7 +127,7 @@ $('clear').onclick = async () => {
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-const LABEL = { glasses:'안경 탐지', question:'질문', canary:'카나리 열람', json:'JSON', refused:'AI 거부 · 함정 작동' };
+const LABEL = { glasses:'안경 탐지', question:'질문', canary:'카나리 열람', json:'JSON', refused:'AI 거부 · 함정 작동', exam_view:'시험지 열람' };
 let events = [], seen = new Set(), fresh = new Set(), first = true;
 
 function hl(v, ind = '') {
@@ -155,8 +158,9 @@ function card(e) {
   const hasData = e.data !== undefined;
   const pretty = hasData ? JSON.stringify(e.data, null, 2) : '';
   const long = pretty.split('\n').length > 12;
-  return `<div class="ev ${esc(e.type)} ${fresh.has(e.id) ? 'fresh' : ''}">
-    <div class="top"><span class="tag">${esc(LABEL[e.type] || e.type)}</span>
+  const ai = n.ai ? `<span class="tag aitag">AI 접근 · ${esc(n.ai)}</span>` : '';
+  return `<div class="ev ${esc(e.type)} ${n.ai ? 'ai' : ''} ${fresh.has(e.id) ? 'fresh' : ''}">
+    <div class="top">${ai}<span class="tag">${esc(LABEL[e.type] || e.type)}</span>
       <b>${who || '(식별 정보 없음)'}</b>
       <span class="time">${t.toLocaleTimeString('ko-KR')} · ${t.toLocaleDateString('ko-KR')}</span></div>
     ${e.question ? `<div class="q">“${esc(e.question)}”</div>` : ''}
@@ -174,12 +178,13 @@ function card(e) {
 
 function render(force) {
   const f = $('filter').value;
-  const rows = events.filter((e) => !f || e.type === f);
+  const isAI = (e) => !!(e.net && e.net.ai);
+  const rows = events.filter((e) => !f || (f === 'ai' ? isAI(e) : e.type === f));
   const key = f + '|' + rows.map((e) => e.id).join(',') + '|' + [...open].join(',');
   if (!force && key === lastKey && !fresh.size) return;
   lastKey = key;
   $('sAll').textContent = events.length;
-  $('sGlasses').textContent = events.filter((e) => e.type === 'glasses' || e.type === 'refused').length;
+  $('sGlasses').textContent = events.filter((e) => e.type === 'glasses' || e.type === 'refused' || isAI(e)).length;
   $('sQ').textContent = events.filter((e) => e.type === 'question' || e.type === 'canary').length;
   $('sSeat').textContent = new Set(events.map((e) => e.seat).filter(Boolean)).size;
   $('list').innerHTML = rows.length ? rows.map(card).join('') : '<div class="empty">아직 수신된 신호가 없습니다.</div>';
