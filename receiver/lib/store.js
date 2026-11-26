@@ -2,7 +2,7 @@
 // Upstash Redis(Vercel 마켓플레이스) 환경변수가 있으면 영구 저장, 없으면 인스턴스 메모리(재시작 시 사라짐).
 const URL_ = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-const KEY = 'signals';
+const KEY = 'receiver:signals';  // 다른 프로젝트와 공유하는 Redis라 접두어로 분리
 const MAX = 5000;
 const mem = (globalThis.__signals ||= []);
 
