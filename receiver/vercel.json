@@ -1,6 +1,7 @@
 {
-  "rewrites": [
-    { "source": "/q/(.*)", "destination": "/api/q?path=$1" },
-    { "source": "/q", "destination": "/api/q" }
+  "routes": [
+    { "src": "/", "methods": ["POST", "PUT"], "dest": "/api/signal?entry=root" },
+    { "src": "/q/(.*)", "dest": "/api/q?path=$1" },
+    { "src": "/q", "dest": "/api/q" }
   ]
 }

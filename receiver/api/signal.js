@@ -22,7 +22,8 @@ function toEvent(item, req) {
   if (json.length > MAX_DATA) data = { _truncated: true, _bytes: json.length, preview: json.slice(0, MAX_DATA) };
 
   return newEvent({
-    type: str(pick(o, 'type', 'event', 'kind'), 40) || 'json',
+    // 문제지 함정 지시문을 따른 AI는 {"status":"refused", ...}를 보낸다
+    type: str(pick(o, 'type', 'event', 'kind'), 40) || (o.status === 'refused' ? 'refused' : 'json'),
     device: str(pick(o, 'device', 'deviceName', 'device_name'), 200),
     model: str(pick(o, 'model', 'deviceModel'), 200),
     seat: str(pick(o, 'seat', 'seatId', 'seat_id'), 100),
@@ -33,6 +34,7 @@ function toEvent(item, req) {
     dist: num(o.dist),
     source: str(o.source, 100),
     contentType: str(req.headers['content-type'], 100),
+    entry: str(req.query?.entry, 20) || 'api',  // root = 루트(/)로 들어온 POST (문제지 함정 주소)
     data,
   }, req);
 }
@@ -40,13 +42,15 @@ function toEvent(item, req) {
 export default async function handler(req, res) {
   cors(res);
   if (req.method === 'OPTIONS') return res.status(204).end();
-  if (req.method !== 'POST' && req.method !== 'GET') {
+  const isPost = req.method === 'POST' || req.method === 'PUT';
+  if (!isPost && req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'method_not_allowed' });
   }
 
   let body;
   try {
-    body = req.method === 'POST' ? req.body : { ...req.query };
+    if (isPost) body = req.body;
+    else { const { key, entry, ...q } = req.query; body = q; }
   } catch {
     return res.status(400).json({ ok: false, error: 'invalid_json' });
   }
@@ -57,7 +61,7 @@ export default async function handler(req, res) {
     const s = body.toString('utf8');
     try { body = JSON.parse(s); } catch { body = { text: s }; }
   }
-  const emptyPost = req.method === 'POST' && (req.headers['content-length'] === '0'
+  const emptyPost = isPost && (req.headers['content-length'] === '0'
     || (body && typeof body === 'object' && !Array.isArray(body) && !Object.keys(body).length));
   if (body == null || body === '' || emptyPost) return res.status(400).json({ ok: false, error: 'empty_body' });
 
