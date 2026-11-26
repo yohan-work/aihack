@@ -1,0 +1,9 @@
+.venv/
+baseline.json
+*.jsonl
+web.log
+manuf.txt
+wifi.json
+.dash_key
+__pycache__/
+.env*

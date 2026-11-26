@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glasses Signal Receiver</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#14171c; --dim:#6b7280; --line:#e5e7eb; --red:#dc2626; --redbg:#fee2e2; --amber:#b45309; --amberbg:#fef3c7; --blue:#1d4ed8; --bluebg:#dbeafe; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0d1014; --card:#161a20; --fg:#e7eaee; --dim:#8b93a0; --line:#262c35; --red:#f87171; --redbg:#3b1416; --amber:#fbbf24; --amberbg:#3a2a0c; --blue:#93c5fd; --bluebg:#132542; } }
+  :root[data-theme="dark"] { --bg:#0d1014; --card:#161a20; --fg:#e7eaee; --dim:#8b93a0; --line:#262c35; --red:#f87171; --redbg:#3b1416; --amber:#fbbf24; --amberbg:#3a2a0c; --blue:#93c5fd; --bluebg:#132542; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif; }
+  header { position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; z-index:1; }
+  h1 { font-size:16px; margin:0 auto 0 0; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:99px; background:var(--card); border:1px solid var(--line); color:var(--dim); }
+  .pill.live { color:var(--red); border-color:var(--red); }
+  input, select, button { font:inherit; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+  button { cursor:pointer; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-bottom:16px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--dim); font-size:12px; }
+  .ev { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .ev.glasses { border-left-color:var(--red); }
+  .ev.canary, .ev.question { border-left-color:var(--amber); }
+  .ev.fresh { animation:flash 2s ease-out; }
+  @keyframes flash { from { background:var(--redbg); } }
+  .top { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; }
+  .tag { font-size:11px; font-weight:600; padding:1px 7px; border-radius:6px; background:var(--bluebg); color:var(--blue); }
+  .glasses .tag { background:var(--redbg); color:var(--red); }
+  .canary .tag, .question .tag { background:var(--amberbg); color:var(--amber); }
+  .q { margin:6px 0 2px; font-size:15px; overflow-wrap:anywhere; white-space:pre-wrap; }
+  .meta { color:var(--dim); font-size:12px; font-family:ui-monospace,Menlo,monospace; overflow-wrap:anywhere; }
+  .empty { color:var(--dim); text-align:center; padding:40px 0; }
+  details { margin-top:24px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  pre { overflow-x:auto; font-size:12px; background:var(--bg); padding:10px; border-radius:8px; }
+  .warn { background:var(--amberbg); color:var(--amber); padding:8px 12px; border-radius:8px; margin-bottom:12px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>안경 신호 수신기</h1>
+  <span id="status" class="pill">연결 중…</span>
+  <select id="filter">
+    <option value="">전체</option><option value="glasses">안경 탐지</option>
+    <option value="question">질문</option><option value="canary">카나리</option>
+  </select>
+  <input id="key" type="password" placeholder="대시보드 키" size="14">
+  <button id="sound">소리 끔</button>
+  <button id="clear">비우기</button>
+</header>
+<main>
+  <div id="warn"></div>
+  <div class="stats">
+    <div class="stat"><b id="sAll">0</b><span>전체 신호</span></div>
+    <div class="stat"><b id="sGlasses">0</b><span>안경 탐지</span></div>
+    <div class="stat"><b id="sQ">0</b><span>질문·카나리</span></div>
+    <div class="stat"><b id="sSeat">0</b><span>관련 좌석</span></div>
+  </div>
+  <div id="list"><div class="empty">아직 수신된 신호가 없습니다.</div></div>
+  <details>
+    <summary>신호 보내는 법</summary>
+    <pre id="howto"></pre>
+  </details>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+const origin = location.origin;
+$('howto').textContent =
+`# 1) 안경 탐지 (스캐너 → 서버)
+curl -X POST ${origin}/api/signal -H 'Content-Type: application/json' \\
+  -d '{"type":"glasses","device":"Glasses_7752","model":"Rokid","seat":"A-12","rssi":-62}'
+
+# 2) 안경/AI가 던진 질문
+curl -X POST ${origin}/api/signal -H 'Content-Type: application/json' \\
+  -d '{"type":"question","seat":"A-12","device":"Rokid","question":"3번 문제 답이 뭐야?"}'
+
+# 3) 카나리 URL (문제지에 심기, 좌석마다 토큰 다르게)
+${origin}/q/A-12?q=질문내용
+${origin}/q/A-12/아무-경로-문구`;
+
+$('key').value = new URLSearchParams(location.search).get('key') || store.get('dashKey') || '';
+$('key').onchange = () => { store.set('dashKey', $('key').value); seen.clear(); first = true; poll(); };
+$('filter').onchange = render;
+
+let soundOn = store.get('sound') === '1';
+const setSoundLabel = () => ($('sound').textContent = soundOn ? '소리 켬' : '소리 끔');
+setSoundLabel();
+$('sound').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn ? '1' : '0'); setSoundLabel(); if (soundOn) beep(); };
+
+let actx;
+function beep() {
+  try {
+    actx ||= new AudioContext();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = 880; g.gain.value = 0.15;
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.25);
+  } catch {}
+}
+
+$('clear').onclick = async () => {
+  if (!confirm('수신된 신호를 모두 지울까요?')) return;
+  await fetch(`/api/events?key=${encodeURIComponent($('key').value)}`, { method: 'DELETE' });
+  events = []; seen.clear(); render();
+};
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const LABEL = { glasses:'안경 탐지', question:'질문', canary:'카나리 열람' };
+let events = [], seen = new Set(), fresh = new Set(), first = true;
+
+function render() {
+  const f = $('filter').value;
+  const rows = events.filter((e) => !f || e.type === f);
+  $('sAll').textContent = events.length;
+  $('sGlasses').textContent = events.filter((e) => e.type === 'glasses').length;
+  $('sQ').textContent = events.filter((e) => e.type === 'question' || e.type === 'canary').length;
+  $('sSeat').textContent = new Set(events.map((e) => e.seat).filter(Boolean)).size;
+  if (!rows.length) { $('list').innerHTML = '<div class="empty">아직 수신된 신호가 없습니다.</div>'; return; }
+  $('list').innerHTML = rows.map((e) => {
+    const t = new Date(e.ts);
+    const who = [e.seat && `좌석 ${e.seat}`, e.user, e.device, e.model].filter(Boolean).map(esc).join(' · ');
+    const n = e.net || {};
+    const radio = [e.rssi != null && `RSSI ${e.rssi}`, e.dist != null && `${e.dist}m`, e.source].filter(Boolean).join(' · ');
+    return `<div class="ev ${esc(e.type)} ${fresh.has(e.id) ? 'fresh' : ''}">
+      <div class="top"><span class="tag">${esc(LABEL[e.type] || e.type)}</span>
+        <b>${who || '(식별 정보 없음)'}</b>
+        <span class="meta">${t.toLocaleTimeString('ko-KR')} · ${t.toLocaleDateString('ko-KR')}</span></div>
+      ${e.question ? `<div class="q">“${esc(e.question)}”</div>` : ''}
+      ${e.answer ? `<div class="meta">답: ${esc(e.answer)}</div>` : ''}
+      <div class="meta">${esc(radio)}${radio ? ' · ' : ''}IP ${esc(n.ip || '-')}${n.country ? ' (' + esc(n.country) + (n.city ? ' ' + esc(n.city) : '') + ')' : ''}</div>
+      <div class="meta">${esc(n.ua || '')}</div>
+      ${e.path ? `<div class="meta">경로 ${esc(e.path)}${e.params ? ' ' + esc(e.params) : ''}</div>` : ''}
+      ${e.extra ? `<div class="meta">${esc(e.extra)}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function poll() {
+  try {
+    const r = await fetch(`/api/events?key=${encodeURIComponent($('key').value)}`, { cache: 'no-store' });
+    if (r.status === 401) { $('status').textContent = '키 필요'; $('status').className = 'pill'; return; }
+    const d = await r.json();
+    fresh = new Set();
+    for (const e of d.events) if (!seen.has(e.id)) { seen.add(e.id); if (!first) fresh.add(e.id); }
+    if (fresh.size && soundOn) beep();
+    if (fresh.size) document.title = `(${fresh.size}) Glasses Signal Receiver`;
+    first = false;
+    events = d.events;
+    $('warn').innerHTML = d.durable ? '' : '<div class="warn">영구 저장소 미연결: 서버 인스턴스가 재시작되면 기록이 사라집니다. Vercel에서 Upstash Redis를 연결하세요.</div>';
+    $('status').textContent = '실시간'; $('status').className = 'pill live';
+    render();
+  } catch {
+    $('status').textContent = '연결 끊김'; $('status').className = 'pill';
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = 'Glasses Signal Receiver'; });
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

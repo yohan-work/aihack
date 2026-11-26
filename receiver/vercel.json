@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/q/(.*)", "destination": "/api/q?path=$1" },
+    { "source": "/q", "destination": "/api/q" }
+  ]
+}
